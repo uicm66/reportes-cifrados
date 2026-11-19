@@ -94,6 +94,12 @@ export function limpiarRegistroTS(d) {
     citaFecha: esFecha(d.citaFecha) ? d.citaFecha : "",
     citaHora: esFecha(d.citaFecha) && /^\d{2}:\d{2}$/.test(d.citaHora || "") ? d.citaHora : "",
     citaPersona: esFecha(d.citaFecha) ? corto(d.citaPersona, 120) : "",
+    // Suspensión del alumno (2026-11-19): la clave viaja SOLO si trae true/false explícito (una copia vieja sin ella no pisa lo que la Mac ya tenga).
+    ...(typeof d.suspension === "boolean"
+      ? { suspension: d.suspension,
+          suspensionDesde: d.suspension && esFecha(d.suspensionDesde) ? d.suspensionDesde : "",
+          suspensionDias: d.suspension && Number.isInteger(parseInt(d.suspensionDias, 10)) ? Math.min(30, Math.max(0, parseInt(d.suspensionDias, 10))) : 0 }
+      : {}),
     // «Atendido» (2026-11-09): la trabajadora social lo marca en el celular. La clave viaja SOLO si trae true/false explícito:
     // una copia vieja sin la clave no debe borrar lo que la Mac ya marcó. Sin citatorio no hay nada que atender.
     ...(typeof d.citaAtendida === "boolean"

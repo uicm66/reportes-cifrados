@@ -13,7 +13,7 @@
 import * as Buzon from "./buzon-ts.js";
 import { reporteDeIntervencionTS, TIPOS_INTERVENCION, ESTADOS_INTERVENCION } from "../../src/rol-trabajo-social.js";
 
-const VERSION_TS = "ts-v7 (2026-11-10)";   // igual que CACHE en sw.js
+const VERSION_TS = "ts-v8 (2026-11-19)";   // igual que CACHE en sw.js
 if ("serviceWorker" in navigator && (location.protocol === "https:" || new URLSearchParams(location.search).get("sw") === "1")) {
   navigator.serviceWorker.register("sw.js").catch(function () { /* sin modo sin conexión */ });
 }
@@ -292,7 +292,8 @@ function tarjeta(item, conAlumno) {
       r.papel && !r.anulado ? el("span", { class: "chip", text: r.papel === "reportado" ? "🌸 Es reportado" : "🟡 Reporta", style: "margin-left:4px;background:" + (r.papel === "reportado" ? "#fce7f3;color:#9d174d" : "#fef9c3;color:#854d0e") }) : null,
       r.cartaCompromiso && !r.anulado ? el("span", { class: "chip carta", text: " 📄 Carta compromiso", style: "margin-left:4px" }) : null,
       r.citaFecha && !r.anulado ? el("span", { class: "chip cita", text: "📌 Cita " + fechaBonita(r.citaFecha) + (r.citaHora ? " · " + r.citaHora : ""), style: "margin-left:4px" }) : null,
-      r.citaFecha && !r.anulado && r.citaAtendida ? el("span", { class: "chip res", text: "✅ Atendido", style: "margin-left:4px" }) : null
+      r.citaFecha && !r.anulado && r.citaAtendida ? el("span", { class: "chip res", text: "✅ Atendido", style: "margin-left:4px" }) : null,
+      r.suspension === true && !r.anulado ? el("span", { class: "chip", text: "🚫 Suspensión" + (r.suspensionDias ? " · " + r.suspensionDias + " día(s)" : ""), style: "margin-left:4px;background:#fee2e2;color:#b91c1c" }) : null
     ])
   ]);
   const t = el("div", { class: "intv" + (r.anulado ? " anulada" : "") }, [
@@ -501,9 +502,12 @@ function abrirModal(alumno, item) {
   $("m-cita").checked = hayCita; $("m-cita-caja").style.display = hayCita ? "block" : "none";
   $("m-cita-atendida").checked = !!(hayCita && r.citaAtendida); $("m-cita-atendida").dataset.tocado = "";
   $("m-cita-fecha").value = hayCita ? r.citaFecha : ""; $("m-cita-hora").value = hayCita ? (r.citaHora || "") : ""; $("m-cita-persona").value = hayCita ? (r.citaPersona || "") : "";
+  const haySusp = !!(r && r.suspension === true);
+  $("m-susp").checked = haySusp; $("m-susp-caja").style.display = haySusp ? "block" : "none"; $("m-susp").dataset.tocado = "";
+  $("m-susp-desde").value = haySusp ? (r.suspensionDesde || r.fecha || "") : ""; $("m-susp-dias").value = haySusp && r.suspensionDias ? r.suspensionDias : "";
   modalFotos = r ? r.fotos.slice() : [];
   $("m-archivo").value = "";
-  ["m-tipo", "m-estado", "m-fecha", "m-hora", "m-asunto", "m-papel", "m-descripcion", "m-acuerdos", "m-carta", "m-cita", "m-cita-fecha", "m-cita-hora", "m-cita-persona", "m-cita-atendida", "m-archivo"].forEach(function (i) { $(i).disabled = anulada; });
+  ["m-tipo", "m-estado", "m-fecha", "m-hora", "m-asunto", "m-papel", "m-descripcion", "m-acuerdos", "m-carta", "m-cita", "m-cita-fecha", "m-cita-hora", "m-cita-persona", "m-cita-atendida", "m-susp", "m-susp-desde", "m-susp-dias", "m-archivo"].forEach(function (i) { $(i).disabled = anulada; });
   $("m-fotos-caja").style.display = anulada ? "none" : "block";
   $("m-guardar").style.display = anulada ? "none" : "";
   $("m-anular").style.display = item && !anulada ? "" : "none";
@@ -559,7 +563,9 @@ function datosModal(extra) {
     papel: $("m-papel").value, cartaCompromiso: $("m-carta").checked, fotos: modalFotos, anulado: false, motivoAnulacion: "",
     citaFecha: $("m-cita").checked ? $("m-cita-fecha").value : "", citaHora: $("m-cita").checked ? $("m-cita-hora").value : "", citaPersona: $("m-cita").checked ? $("m-cita-persona").value : ""
   }, $("m-cita-atendida").dataset.tocado && $("m-cita").checked   // solo si ella tocó la casilla: así no pisa lo que la Mac haya marcado
-    ? { citaAtendida: $("m-cita-atendida").checked, citaAtendidaEn: $("m-cita-atendida").checked ? new Date().toISOString() : "" } : {}, extra || {});
+    ? { citaAtendida: $("m-cita-atendida").checked, citaAtendidaEn: $("m-cita-atendida").checked ? new Date().toISOString() : "" } : {},
+  $("m-susp").dataset.tocado
+    ? { suspension: $("m-susp").checked, suspensionDesde: $("m-susp").checked ? ($("m-susp-desde").value || $("m-fecha").value) : "", suspensionDias: $("m-susp").checked ? (parseInt($("m-susp-dias").value, 10) || 0) : 0 } : {}, extra || {});
 }
 async function guardarModal(extra) {
   const msg = $("m-msg"); msg.style.color = "#b91c1c"; msg.textContent = "";
@@ -579,6 +585,12 @@ async function guardarModal(extra) {
   finally { btn.disabled = false; btn2.disabled = false; }
 }
 $("m-cita-atendida").addEventListener("change", function () { this.dataset.tocado = "1"; });
+// Suspensión (2026-11-19): igual que «Atendido», solo viaja si ella tocó la casilla (o sus datos); así no pisa lo que la Mac ya tenga.
+$("m-susp").addEventListener("change", function () {
+  this.dataset.tocado = "1"; $("m-susp-caja").style.display = this.checked ? "block" : "none";
+  if (this.checked && !$("m-susp-desde").value) $("m-susp-desde").value = $("m-fecha").value || hoyISO();
+});
+["m-susp-desde", "m-susp-dias"].forEach(function (i) { $(i).addEventListener("input", function () { $("m-susp").dataset.tocado = "1"; }); });
 $("m-guardar").addEventListener("click", function () { guardarModal(); });
 $("m-anular").addEventListener("click", function () {
   const motivo = window.prompt("¿Por qué se anula esta intervención? (opcional)", "");
