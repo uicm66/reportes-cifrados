@@ -83,7 +83,7 @@ const HORAS_PROGRAMADAS = ['07:00', '07:50', '08:40', '09:30', '10:40', '11:30',
 let retardosEnCurso = {}; // { '07:00': { llegada: '07:13', grupo: '1A' } } - solo horas con llegada tienen entrada
 
 // Modo sin conexión: se guarda el código de la página (nunca datos). Solo en https, o con ?sw=1 para probar en la computadora.
-const VERSION_PREFECTOS = "prefectos-v7 (2026-11-26)";   // igual que CACHE en sw.js
+const VERSION_PREFECTOS = "prefectos-v8 (2026-11-26)";   // igual que CACHE en sw.js
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).get('sw') === '1')) {
   navigator.serviceWorker.register('sw.js').catch(function () { /* sin modo sin conexión */ });
 }
@@ -110,9 +110,11 @@ function mostrarAlta(estado, error) {
   e.textContent = error || '';
   if (estado === 'sin-enlace') {
     t.textContent = 'Falta tu enlace de acceso';
-    x.textContent = 'Abre en este celular el enlace que te dio la dirección. Solo se hace una vez.';
+    x.textContent = 'Abre en este celular el enlace que te dio la dirección. Solo se hace una vez. Si ya lo abriste y aquí no aparece: en WhatsApp deja el dedo sobre el enlace, toca Copiar, y pégalo en el cuadro de abajo.';
     b.style.display = 'none';
+    var pg = document.getElementById('alta-pegar'); if (pg) pg.style.display = '';
   } else {
+    var pg2 = document.getElementById('alta-pegar'); if (pg2) pg2.style.display = 'none';
     t.textContent = 'Solicitud enviada';
     x.textContent = 'Esperando a que la dirección apruebe este celular. En cuanto lo haga podrás entrar con tu correo y contraseña. Esta pantalla se actualiza sola.';
     b.style.display = '';
@@ -202,6 +204,14 @@ document.getElementById('btn-login').addEventListener('click', async () => {
 
 document.getElementById('btn-logout').addEventListener('click', () => {
   localStorage.removeItem('pf-sesion');
+  location.reload();
+});
+// iPhone: el acceso directo guarda sus datos APARTE de Safari y abre la página sin el "#cfg=…"; aquí se pega el enlace.
+document.getElementById('btn-alta-pegar').addEventListener('click', () => {
+  const t = String(document.getElementById('alta-pegar-texto').value || '').replace(/\s+/g, '');
+  const m = t.match(/cfg=([A-Za-z0-9_-]+)/);
+  if (!m) { document.getElementById('alta-error').textContent = 'Ese no es el enlace completo. Cópialo otra vez de WhatsApp.'; return; }
+  location.replace(location.pathname + location.search + '#cfg=' + m[1]);
   location.reload();
 });
 document.getElementById('btn-alta-revisar').addEventListener('click', () => { document.getElementById('alta-error').textContent = 'Revisando…'; _pfCiclo(true); });
