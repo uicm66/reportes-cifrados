@@ -56,13 +56,16 @@ export function aCodigoPF(paquete) {
   return "PF-" + btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// ---------- un REGISTRO de docente (inasistencia o retardo), editable ----------
+// ---------- un REGISTRO de docente (inasistencia, retardo u observación), editable ----------
 // Es lo que usa la página nueva: cada registro viaja solo, con el MISMO identificador que tiene en el celular (p. ej. "PR-abc12"),
 // así que si el prefecto lo corrige y lo reenvía (rev mayor), en la dirección REEMPLAZA al anterior en vez de duplicarse.
 const nombreDe = function (r) { return String((r && (r.maestroNombre || r.maestro)) || "").trim(); };
 function lineaDeRegistro(r) {
   const tipo = String(r.tipo || "inasistencia");
   const maestro = nombreDe(r) || "(sin nombre)";
+  if (tipo === "observacion") {
+    return ["Observación", maestro + (r.modulo ? " — " + num(r.modulo) + "ª hora" : "") + (r.grupo ? " — grupo " + r.grupo : "") + " — " + String(r.observacion || "").slice(0, 300)];
+  }
   if (tipo.indexOf("retardo") === 0) {
     return [tipo === "retardo_paes" ? "Retardo PAES" : "Retardo",
       maestro + " — programada " + (r.horaProgramada || "?") + ", llegó " + (r.horaLlegada || "?") + " (" + num(r.minutosRetardo) + " min)" + (r.grupo ? " — grupo " + r.grupo : "")];
