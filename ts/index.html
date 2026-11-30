@@ -78,6 +78,8 @@
     <button class="tab" data-tab="periodo">📅 Reportes</button>
     <button class="tab" data-tab="proceso">⏳ En proceso <span id="n-proceso"></span></button>
     <button class="tab" data-tab="citas">📌 Citatorios <span id="n-citas"></span></button>
+    <button class="tab" data-tab="susp">🚫 Suspendidos <span id="n-susp" style="color:#fca5a5"></span></button>
+    <button class="tab" data-tab="cartas">📝 Cartas compromiso <span id="n-cartas"></span></button>
   </div>
 
   <!-- Buscar alumno / expediente -->
@@ -124,8 +126,35 @@
   </div>
   <div id="t-proceso" style="display:none">
     <div class="caja">
-      <div class="ayuda" style="margin-bottom:10px">Intervenciones que siguen «En proceso» (lo más antiguo primero).</div>
+      <div class="ayuda" style="margin-bottom:10px">Alumnos con reportes que siguen «En proceso» (el que lleva más tiempo esperando va primero). Toca uno para abrir su expediente.</div>
       <div id="x-lista"></div>
+    </div>
+  </div>
+
+  <!-- Suspendidos (igual que Trabajo Social → Suspendidos de la Mac) -->
+  <div id="t-susp" style="display:none">
+    <div class="caja">
+      <div class="barra" style="margin-bottom:10px">
+        <button class="btn sec modo-susp" data-modo="vigentes">Suspendidos ahora</button>
+        <button class="btn sec modo-susp" data-modo="todos">Todos del ciclo</button>
+        <span id="s-conteo" class="ayuda" style="font-weight:600"></span>
+      </div>
+      <div id="s-lista"></div>
+      <div class="ayuda" style="margin-top:10px">Toca un alumno para abrir su expediente. El regreso se calcula contando solo lunes a viernes (no considera días festivos). Para anotar una suspensión: abre el reporte y marca «Se suspendió al alumno».</div>
+    </div>
+  </div>
+
+  <!-- Cartas compromiso (igual que Trabajo Social → Cartas compromiso de la Mac) -->
+  <div id="t-cartas" style="display:none">
+    <div class="caja">
+      <div class="barra" style="margin-bottom:10px">
+        <button class="btn sec modo-cartas" data-modo="dos">Dos cartas · van por la 3.ª</button>
+        <button class="btn sec modo-cartas" data-modo="tres">Tres o más</button>
+        <button class="btn sec modo-cartas" data-modo="todas">Todos con carta</button>
+        <span id="k-conteo" class="ayuda" style="font-weight:600"></span>
+      </div>
+      <div id="k-lista"></div>
+      <div class="ayuda" style="margin-top:10px">Toca un alumno para abrir su expediente. Cuenta las cartas del ciclo escolar actual; la fecha es la del reporte donde se registró la carta.</div>
     </div>
   </div>
 </div>

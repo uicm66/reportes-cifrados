@@ -13,7 +13,7 @@
 import * as Buzon from "./buzon-ts.js";
 import { reporteDeIntervencionTS, TIPOS_INTERVENCION, ESTADOS_INTERVENCION } from "../../src/rol-trabajo-social.js";
 
-const VERSION_TS = "ts-v8 (2026-11-19)";   // igual que CACHE en sw.js
+const VERSION_TS = "ts-v9 (2026-11-30)";   // igual que CACHE en sw.js
 if ("serviceWorker" in navigator && (location.protocol === "https:" || new URLSearchParams(location.search).get("sw") === "1")) {
   navigator.serviceWorker.register("sw.js").catch(function () { /* sin modo sin conexión */ });
 }
@@ -241,23 +241,154 @@ function alumnoDeAid(aid) { return alumnos().find(function (a) { return a.aid ==
 
 // ── pestañas ────────────────────────────────────────────────────────────────
 let tabActual = "alumno", alumnoSel = null;
+let modoSusp = null, modoCartas = "dos";   // Suspendidos: null = elige solo (ahora / todo el ciclo)
 function cambiarTab(t) {
   tabActual = t;
   document.querySelectorAll(".tab").forEach(function (b) { b.classList.toggle("activo", b.dataset.tab === t); });
-  ["alumno", "periodo", "proceso", "citas"].forEach(function (x) { $("t-" + x).style.display = x === t ? "block" : "none"; });
+  ["alumno", "periodo", "proceso", "citas", "susp", "cartas"].forEach(function (x) { $("t-" + x).style.display = x === t ? "block" : "none"; });
   pintar();
 }
 document.querySelectorAll(".tab").forEach(function (b) { b.addEventListener("click", function () { cambiarTab(b.dataset.tab); }); });
 function pintar() {
   const hist = todos();
-  const n = vigentes(hist).filter(function (i) { return i.registro.estado === "En proceso"; }).length;
+  const n = procesoPorAlumno(hist).length;   // alumnos (no reportes) con algo «En proceso» (2026-11-30)
   $("n-proceso").textContent = n ? "(" + n + ")" : "";
   const nc = citasProximas(hist).filter(function (i) { return i.registro.citaFecha === hoyISO() && !i.registro.citaAtendida; }).length;
   $("n-citas").textContent = nc ? "(" + nc + " hoy)" : "";
+  const hoy = hoyISO();
+  const ns = vigentes(hist).filter(esSuspension).filter(function (i) { return datosSuspension(i.registro, hoy).vigente; }).length;
+  $("n-susp").textContent = ns ? "(" + ns + ")" : "";
+  const nk = cartasPorAlumno(hist).filter(function (a) { return a.cartas.length === 2; }).length;
+  $("n-cartas").textContent = nk ? "(" + nk + " con 2)" : "";
   if (tabActual === "alumno") pintarExpediente(hist);
   else if (tabActual === "periodo") pintarPeriodo(hist);
   else if (tabActual === "citas") pintarCitas(hist);
+  else if (tabActual === "susp") pintarSuspendidos(hist);
+  else if (tabActual === "cartas") pintarCartas(hist);
   else pintarProceso(hist);
+}
+
+// ── Suspendidos y cartas compromiso (2026-11-30, mismas reglas que Trabajo Social de la Mac) ──
+// Suspensión = el reporte tiene marcada la casilla «Se suspendió al alumno». Carta = tipo «Carta Compromiso» o casilla de carta.
+// Solo se cuentan los reportes del ciclo escolar actual (de agosto a julio) que están en el historial de este aparato.
+function esSuspension(i) { return !i.registro.anulado && i.registro.suspension === true; }
+function esCarta(i) { return !i.registro.anulado && (i.registro.tipoIntervencion === "Carta Compromiso" || i.registro.cartaCompromiso === true); }
+function inicioCiclo() { const d = new Date(), y = d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1; return y + "-08-01"; }
+function delCiclo(hist) { const ini = inicioCiclo(); return hist.filter(function (i) { return String(i.registro.fecha || "") >= ini; }); }
+function masDias(iso, n) { const p = iso.split("-").map(Number), d = new Date(p[0], p[1] - 1, p[2]); d.setDate(d.getDate() + n); return isoDe(d); }
+function esHabil(iso) { const p = iso.split("-").map(Number), w = new Date(p[0], p[1] - 1, p[2]).getDay(); return w !== 0 && w !== 6; }
+function datosSuspension(r, hoy) {
+  const desde = r.suspensionDesde || r.fecha || "", dias = Number(r.suspensionDias) || 0;
+  let per = null;
+  if (desde && dias > 0) {
+    let cur = desde, cuenta = 0, guarda = 0;
+    while (guarda++ < 400) { if (esHabil(cur)) { cuenta++; if (cuenta >= dias) break; } cur = masDias(cur, 1); }
+    let reg = masDias(cur, 1);
+    while (!esHabil(reg) && guarda++ < 800) reg = masDias(reg, 1);
+    per = { fin: cur, regresa: reg };
+  }
+  let estado, vigente = false;
+  if (per) {
+    if (hoy < desde) { estado = "programada"; vigente = true; }
+    else if (hoy <= per.fin) { estado = "vigente"; vigente = true; }
+    else estado = "cumplida";
+  } else { estado = "sin_dias"; vigente = !!desde && desde >= masDias(hoy, -7); }  // sin días: «ahora» solo la última semana
+  return { desde: desde, dias: dias, per: per, estado: estado, vigente: vigente };
+}
+function cartasPorAlumno(hist) {
+  const por = {};
+  delCiclo(hist).filter(esCarta).forEach(function (i) {
+    const r = i.registro, k = i.aid || r.alumnoNombre;
+    (por[k] = por[k] || { aid: i.aid, nombre: r.alumnoNombre || "", grado: r.grado || "", grupo: r.grupo || "", cartas: [] }).cartas.push(i);
+  });
+  return Object.keys(por).map(function (k) { por[k].cartas.sort(function (x, y) { return String(x.registro.fecha).localeCompare(String(y.registro.fecha)); }); return por[k]; });
+}
+// Toque en un alumno de estas listas: se abre su expediente en «Buscar alumno».
+function abrirExpedienteDe(aid, nombre, grado, grupo) {
+  alumnoSel = alumnoDeAid(aid) || { aid: aid, nombre: nombre, grado: grado, grupo: grupo };
+  $("a-buscar").value = alumnoSel.nombre || "";
+  cambiarTab("alumno");
+  window.scrollTo(0, 0);
+}
+function fechaConDia(iso) {
+  const p = String(iso || "").split("-").map(Number);
+  if (p.length !== 3) return String(iso || "");
+  return ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][new Date(p[0], p[1] - 1, p[2]).getDay()] + " " + fechaBonita(iso);
+}
+function pintarModos(clase, activo) {
+  document.querySelectorAll(clase).forEach(function (b) {
+    const act = b.dataset.modo === activo;
+    b.style.background = act ? "#0d4f4a" : "white"; b.style.color = act ? "white" : "#0d4f4a"; b.style.borderColor = act ? "#0d4f4a" : "#99d6cf";
+  });
+}
+document.querySelectorAll(".modo-susp").forEach(function (b) { b.addEventListener("click", function () { modoSusp = b.dataset.modo; pintar(); }); });
+document.querySelectorAll(".modo-cartas").forEach(function (b) { b.addEventListener("click", function () { modoCartas = b.dataset.modo; pintar(); }); });
+
+function pintarSuspendidos(hist) {
+  const hoy = hoyISO(), cont = $("s-lista");
+  let lista = delCiclo(hist).filter(esSuspension).map(function (i) { return { i: i, d: datosSuspension(i.registro, hoy) }; });
+  const modo = modoSusp || (lista.some(function (x) { return x.d.vigente; }) ? "vigentes" : "todos");
+  pintarModos(".modo-susp", modo);
+  if (modo === "vigentes") lista = lista.filter(function (x) { return x.d.vigente; });
+  lista.sort(function (a, b) { return String(b.d.desde).localeCompare(String(a.d.desde)); });
+  $("s-conteo").textContent = lista.length + " suspensión(es) · " + (modo === "vigentes" ? "ahora" : "ciclo actual");
+  cont.textContent = "";
+  if (!lista.length) { cont.appendChild(el("div", { class: "vacio", text: modo === "vigentes" ? "No hay alumnos suspendidos en este momento." : "No hay suspensiones registradas en este ciclo." })); return; }
+  const COL = { vigente: ["#b91c1c", "#fef2f2", "#fca5a5", "SUSPENDIDO AHORA"], programada: ["#b45309", "#fffbeb", "#fcd34d", "PROGRAMADA"], cumplida: ["#166534", "#f0fdf4", "#86efac", "YA CUMPLIÓ"], sin_dias: ["#475569", "#f8fafc", "#cbd5e1", "SIN DÍAS ANOTADOS"] };
+  lista.forEach(function (x) {
+    const r = x.i.registro, d = x.d, c = COL[d.estado];
+    const linea = [];
+    if (d.desde) linea.push("Desde: " + fechaConDia(d.desde));
+    if (d.dias) linea.push(d.dias + " día(s)");
+    if (d.per) { linea.push("Último día: " + fechaConDia(d.per.fin)); linea.push("Regresa: " + fechaConDia(d.per.regresa)); }
+    const t = el("div", { style: "padding:14px 16px;margin-bottom:12px;background:" + c[1] + ";border:2px solid " + c[2] + ";border-left:6px solid " + c[0] + ";border-radius:10px;cursor:pointer" }, [
+      el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, [
+        el("span", { style: "font-size:11px;font-weight:800;color:" + c[0] + ";background:white;border:1px solid " + c[2] + ";border-radius:6px;padding:2px 8px", text: "🚫 " + c[3] }),
+        el("span", { style: "font-size:14px;font-weight:800;color:#1e293b", text: r.alumnoNombre || "" }),
+        el("span", { style: "font-size:11px;color:#64748b", text: ((r.grado || "") + "° " + (r.grupo || "")).trim() })
+      ]),
+      linea.length ? el("div", { style: "margin-top:6px;font-size:12.5px;color:#334155;font-weight:600", text: linea.join(" · ") }) : null,
+      el("div", { style: "margin-top:4px;font-size:12px;color:#334155" }, [el("strong", { text: (r.tipoIntervencion || "") + ": " }), el("span", { text: r.asunto || "" })]),
+      el("div", { style: "margin-top:2px;font-size:10px;color:#94a3b8", text: "Reporte del " + fechaBonita(r.fecha) })
+    ]);
+    t.addEventListener("click", function () { abrirExpedienteDe(x.i.aid, r.alumnoNombre, r.grado, r.grupo); });
+    cont.appendChild(t);
+  });
+}
+
+function pintarCartas(hist) {
+  const cont = $("k-lista");
+  pintarModos(".modo-cartas", modoCartas);
+  let lista = cartasPorAlumno(hist);
+  if (modoCartas === "dos") lista = lista.filter(function (a) { return a.cartas.length === 2; });
+  else if (modoCartas === "tres") lista = lista.filter(function (a) { return a.cartas.length >= 3; });
+  lista.sort(function (a, b) { return b.cartas.length - a.cartas.length || String(a.nombre).localeCompare(String(b.nombre), "es"); });
+  $("k-conteo").textContent = lista.length + " alumno(s) · ciclo actual";
+  cont.textContent = "";
+  if (!lista.length) {
+    cont.appendChild(el("div", { class: "vacio", text: modoCartas === "dos" ? "Ningún alumno tiene exactamente 2 cartas compromiso en este ciclo." : modoCartas === "tres" ? "Ningún alumno tiene 3 o más cartas compromiso en este ciclo." : "No hay cartas compromiso registradas en este ciclo." }));
+    return;
+  }
+  const ORD = ["1.ª", "2.ª", "3.ª", "4.ª", "5.ª"];
+  lista.forEach(function (a) {
+    const n = a.cartas.length, rojo = n >= 3;
+    const t = el("div", { style: "padding:14px 16px;margin-bottom:12px;background:" + (rojo ? "#fef2f2" : "#fffbeb") + ";border:2px solid " + (rojo ? "#fca5a5" : "#fcd34d") + ";border-left:6px solid " + (rojo ? "#b91c1c" : "#d97706") + ";border-radius:10px;cursor:pointer" }, [
+      el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, [
+        el("span", { style: "font-size:11px;font-weight:800;color:" + (rojo ? "#b91c1c" : "#92400e") + ";background:white;border:1px solid " + (rojo ? "#fca5a5" : "#fcd34d") + ";border-radius:6px;padding:2px 8px", text: "📝 " + n + " carta(s)" + (n === 2 ? " · VA POR LA 3.ª" : rojo ? " · YA TIENE 3 O MÁS" : "") }),
+        el("span", { style: "font-size:14px;font-weight:800;color:#1e293b", text: a.nombre }),
+        el("span", { style: "font-size:11px;color:#64748b", text: ((a.grado || "") + "° " + (a.grupo || "")).trim() })
+      ]),
+      el("div", { style: "margin-top:8px" }, a.cartas.map(function (c, idx) {
+        return el("div", { style: "font-size:12.5px;color:#334155;margin-top:3px" }, [
+          el("b", { text: (ORD[idx] || (idx + 1) + ".ª") + " carta: " }),
+          el("span", { text: "firmada el " + fechaConDia(c.registro.fecha) }),
+          c.registro.asunto ? el("span", { style: "color:#64748b", text: " · " + c.registro.asunto }) : null
+        ]);
+      }))
+    ]);
+    t.addEventListener("click", function () { abrirExpedienteDe(a.aid, a.nombre, a.grado, a.grupo); });
+    cont.appendChild(t);
+  });
 }
 
 // tarjeta de una intervención
@@ -378,7 +509,7 @@ function pintarExpediente(hist) {
   const caja = $("expediente");
   if (!alumnoSel) { caja.style.display = "none"; return; }
   const a = alumnoSel, suyos = hist.filter(function (i) { return i.aid === a.aid; }), vig = vigentes(suyos);
-  const cartas = vig.filter(function (i) { return i.registro.cartaCompromiso; }).length;
+  const cartas = vig.filter(esCarta).length;   // igual que la pestaña «Cartas compromiso» (tipo Carta Compromiso o casilla)
   const proc = vig.filter(function (i) { return i.registro.estado === "En proceso"; }).length;
   caja.style.display = "block"; caja.textContent = "";
   const nueva = el("button", { class: "btn no-imprimir", text: "➕ Nueva intervención" });
@@ -463,10 +594,43 @@ $("c-buscar").addEventListener("input", function () {
 });
 document.addEventListener("click", function (e) { if (!e.target.closest("#c-sug") && e.target.id !== "c-buscar") $("c-sug").style.display = "none"; });
 
+// «En proceso» por ALUMNO (2026-11-30, pedido del usuario): uno por alumno, el que lleva más tiempo esperando primero;
+// al tocarlo se abre directo su expediente (igual que Suspendidos y Cartas compromiso, y que la pestaña de la Mac).
+function procesoPorAlumno(hist) {
+  const por = {};
+  vigentes(hist).filter(function (i) { return i.registro.estado === "En proceso"; }).forEach(function (i) {
+    const r = i.registro, k = i.aid || r.alumnoNombre;
+    (por[k] = por[k] || { aid: i.aid, nombre: r.alumnoNombre || "", grado: r.grado || "", grupo: r.grupo || "", reportes: [] }).reportes.push(i);
+  });
+  const clave = function (i) { return (i.registro.fecha || "") + (i.registro.hora || ""); };
+  return Object.keys(por).map(function (k) { por[k].reportes.sort(function (x, y) { return clave(x).localeCompare(clave(y)); }); return por[k]; })
+    .sort(function (a, b) { return clave(a.reportes[0]).localeCompare(clave(b.reportes[0])) || String(a.nombre).localeCompare(String(b.nombre), "es"); });
+}
 function pintarProceso(hist) {
-  const items = vigentes(hist).filter(function (i) { return i.registro.estado === "En proceso"; })
-    .sort(function (a, b) { return (a.registro.fecha + (a.registro.hora || "")).localeCompare(b.registro.fecha + (b.registro.hora || "")); });
-  llenar($("x-lista"), items, true, "No hay intervenciones en proceso. 🎉");
+  const cont = $("x-lista"), lista = procesoPorAlumno(hist);
+  cont.textContent = "";
+  if (!lista.length) { cont.appendChild(el("div", { class: "vacio", text: "No hay intervenciones en proceso. 🎉" })); return; }
+  const nRep = lista.reduce(function (s, a) { return s + a.reportes.length; }, 0);
+  cont.appendChild(el("div", { class: "ayuda", style: "font-weight:600;margin-bottom:10px", text: lista.length + " alumno(s) · " + nRep + " reporte(s) en proceso" }));
+  lista.forEach(function (a) {
+    const t = el("div", { style: "padding:14px 16px;margin-bottom:12px;background:#f0f9ff;border:2px solid #bae6fd;border-left:6px solid #0284c7;border-radius:10px;cursor:pointer" }, [
+      el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, [
+        el("span", { style: "font-size:11px;font-weight:800;color:#0369a1;background:white;border:1px solid #bae6fd;border-radius:6px;padding:2px 8px", text: "⏳ " + a.reportes.length + " en proceso" }),
+        el("span", { style: "font-size:14px;font-weight:800;color:#1e293b", text: a.nombre }),
+        el("span", { style: "font-size:11px;color:#64748b", text: ((a.grado || "") + "° " + (a.grupo || "")).trim() })
+      ]),
+      el("div", { style: "margin-top:8px" }, a.reportes.map(function (i) {
+        const r = i.registro;
+        return el("div", { style: "font-size:12.5px;color:#334155;margin-top:3px" }, [
+          el("b", { text: fechaConDia(r.fecha) + " · " }),
+          el("strong", { text: (r.tipoIntervencion || "") + ": " }),
+          el("span", { text: r.asunto || "" })
+        ]);
+      }))
+    ]);
+    t.addEventListener("click", function () { abrirExpedienteDe(a.aid, a.nombre, a.grado, a.grupo); });
+    cont.appendChild(t);
+  });
 }
 
 // ── nueva / editar intervención ─────────────────────────────────────────────
