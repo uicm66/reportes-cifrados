@@ -13,7 +13,7 @@
 import * as Buzon from "./buzon-ts.js";
 import { reporteDeIntervencionTS, TIPOS_INTERVENCION, ESTADOS_INTERVENCION } from "../../src/rol-trabajo-social.js";
 
-const VERSION_TS = "ts-v9 (2026-11-30)";   // igual que CACHE en sw.js
+const VERSION_TS = "ts-v10 (2026-12-01)";   // igual que CACHE en sw.js
 if ("serviceWorker" in navigator && (location.protocol === "https:" || new URLSearchParams(location.search).get("sw") === "1")) {
   navigator.serviceWorker.register("sw.js").catch(function () { /* sin modo sin conexión */ });
 }
@@ -621,16 +621,34 @@ function pintarProceso(hist) {
       ]),
       el("div", { style: "margin-top:8px" }, a.reportes.map(function (i) {
         const r = i.registro;
-        return el("div", { style: "font-size:12.5px;color:#334155;margin-top:3px" }, [
-          el("b", { text: fechaConDia(r.fecha) + " · " }),
-          el("strong", { text: (r.tipoIntervencion || "") + ": " }),
-          el("span", { text: r.asunto || "" })
+        // «✓ Completado» (2026-12-01): abre el reporte en el expediente con «Resuelto» puesto; para guardar pide los acuerdos.
+        const bc = el("button", { type: "button", text: "✓ Completado", title: "Marcar este reporte como completado (pide los acuerdos)",
+          style: "padding:5px 12px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;border:2px solid #16a34a;background:white;color:#166534" });
+        bc.addEventListener("click", function (ev) { ev.stopPropagation(); completar(i); });
+        return el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#334155;margin-top:6px;padding-top:6px;border-top:1px dashed #bae6fd" }, [
+          el("div", { style: "flex:1;min-width:180px" }, [
+            el("b", { text: fechaConDia(r.fecha) + " · " }),
+            el("strong", { text: (r.tipoIntervencion || "") + ": " }),
+            el("span", { text: r.asunto || "" })
+          ]),
+          bc
         ]);
       }))
     ]);
     t.addEventListener("click", function () { abrirExpedienteDe(a.aid, a.nombre, a.grado, a.grupo); });
     cont.appendChild(t);
   });
+}
+
+// «✓ Completado»: lleva al expediente del alumno y abre ESE reporte con el estado «Resuelto»; al guardar pide los acuerdos.
+function completar(item) {
+  const r = item.registro;
+  abrirExpedienteDe(item.aid, r.alumnoNombre, r.grado, r.grupo);
+  abrirModal(alumnoSel, item);
+  $("m-estado").value = "Resuelto";
+  const msg = $("m-msg"); msg.style.color = "#166534";
+  msg.textContent = "Para marcarlo como COMPLETADO escribe los acuerdos a los que se llegó y toca «Guardar».";
+  setTimeout(function () { $("m-acuerdos").focus(); $("m-acuerdos").scrollIntoView({ block: "center" }); }, 100);
 }
 
 // ── nueva / editar intervención ─────────────────────────────────────────────
@@ -738,7 +756,15 @@ async function guardarModal(extra) {
   btn.disabled = true; btn2.disabled = true;
   try {
     if ($("m-cita").checked && !$("m-cita-fecha").value) throw new Error("Elige el día de la cita, o quita la marca de «Se cita a padre, madre o tutor».");
-    const carga = reporteDeIntervencionTS(modalId, datosModal(extra), { trabajador: Buzon.perfil().nombre });
+    const datos = datosModal(extra);
+    // Completar (pasar a «Resuelto») exige escribir los acuerdos (pedido del director 2026-12-01). No aplica al anular
+    // ni a un reporte que ya estaba resuelto.
+    const antes = modalItem ? modalItem.registro.estado : "";
+    if (!datos.anulado && datos.estado === "Resuelto" && antes !== "Resuelto" && !String(datos.acuerdos || "").trim()) {
+      setTimeout(function () { $("m-acuerdos").focus(); }, 50);
+      throw new Error("Para marcarlo como completado («Resuelto») escribe los acuerdos a los que se llegó.");
+    }
+    const carga = reporteDeIntervencionTS(modalId, datos, { trabajador: Buzon.perfil().nombre });
     const r = await Buzon.guardarReporte(carga);
     const aid = modalAlumno.aid, alu = modalAlumno;
     cerrarModal();
